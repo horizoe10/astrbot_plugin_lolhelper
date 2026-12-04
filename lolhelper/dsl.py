@@ -73,7 +73,10 @@ class _Parser:
 
     def parse(self) -> Any:
         value = self._value()
+        end = self.i
         self._ws()
+        if self.i < self.n and "\n" in self.s[end:self.i]:
+            return value  # a note on its own line after the data, such as "OP.GG page: https://www.op.gg/..."
         if self.i < self.n:
             raise DSLParseError(
                 f"unexpected trailing data at {self.i}: {self.s[self.i:self.i + 30]!r}"

@@ -1,7 +1,8 @@
-"""Teamfight Tactics views built on the OP.GG MCP tft_* tools."""
+"""Teamfight Tactics views built on the OP.GG MCP tft_* tools and the OP.GG TFT comps page."""
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from .doc import Cell, Doc
@@ -9,6 +10,8 @@ from .dsl import dig
 from .errors import NotFoundError, UsageError
 from .fmt import TFT_TIER_PILL, big, freshness, num, pct, rank_cls, relative_cls, strip_html
 from .service import OpggService, View
+from . import tft_web
+from .tft_web import COMPS_URL, parse_comps, tags as deck_tags
 
 AUGMENT_TIERS = {"silver": "白银", "gold": "黄金", "prismatic": "棱彩", "platinum": "棱彩"}
 AUGMENT_PILL = {"silver": "tp ag-s", "gold": "tp ag-g", "prismatic": "tp ag-p", "platinum": "tp ag-p"}
@@ -22,6 +25,8 @@ def _aug_tier(h: dict) -> str:
 
 
 class TftService:
+    detail_action = tft_web.DETAIL_ACTION  # OP.GG server action of the comp detail; refreshed when it stops answering
+
     def __init__(self, svc: OpggService):
         self.svc = svc
         self.gd = svc.gd
@@ -31,16 +36,9 @@ class TftService:
         await self.gd.ensure_tft(self.mcp)
 
     async def _art(self, api: str | None, banner: bool = True) -> str | None:
-        """Banner art for a unit: its current-set art, else the League splash for League champions, else (banner)
-        the season banner. League data is only needed for the splash, so a failure there just skips it."""
-        art = self.gd.tft_art(api)
-        if not art:
-            try:
-                await self.gd.ensure_lol()
-                art = self.gd.tft_splash(api)
-            except Exception:
-                art = None
-        return art or (self.gd.tft_banner()[0] if banner else None)
+        """Banner art for a unit: its current-set art (the chess-piece skin), else (banner) the season banner.
+        The League base splash is never used, since it shows a different skin from the unit on the board."""
+        return self.gd.tft_art(api) or (self.gd.tft_banner()[0] if banner else None)
 
     def _season_banner(self, hero: dict) -> bool:
         """Put the season banner and Chinese season logo on a centered banner; False when the set has none."""
@@ -80,11 +78,166 @@ class TftService:
         return out
 
     async def _decks(self) -> tuple[list[dict], float, dict]:
+        """Meta comps as listed on the OP.GG comps page (patch, ranking, play-style labels); the MCP deck tool when
+        the page cannot be read. Both are ranked by OP score, so a rarely played comp with a great average
+        placement does not top the list."""
+        try:
+            (decks, meta), created = await self.svc.cache.get_or_load("tft:decks:web", self.svc.cfg.ttl_tft, self._web_decks)
+            return decks, created, meta
+        except Exception as exc:
+            self.svc.logger.info(f"[lolhelper] OP.GG 云顶阵容页读取失败，改用 MCP 阵容数据：{exc}")
+        decks, created, meta = await self._mcp_decks()
+        return sorted(decks, key=lambda d: -float(dig(d, "stat.opScore", 0) or 0)), created, meta
+
+    async def _mcp_decks(self) -> tuple[list[dict], float, dict]:
         raw, created = await self.svc._cached("tft:decks", self.svc.cfg.ttl_tft, "tft_list_meta_decks", {})
         decks = raw.get("data", []) if isinstance(raw, dict) else (raw or [])
         meta = raw.get("metadata", {}) if isinstance(raw, dict) else {}
-        decks = sorted(decks, key=lambda d: float(dig(d, "stat.deck.avgPlacement", 9) or 9))
         return decks, created, meta
+
+    async def _web_decks(self) -> tuple[list[dict], dict]:
+        got = parse_comps(await self.gd._get_text(COMPS_URL))
+        if not got:
+            raise ValueError("页面里没有阵容数据")
+        decks, meta = got
+        # the page has no level 5 / level 7 boards; take them from the MCP deck of the same name and carry
+        try:
+            mcp_decks = (await self._mcp_decks())[0]
+        except Exception:
+            mcp_decks = []
+        stages = {(self._deck_name(d), self._carry(d)): d for d in mcp_decks}
+        for d in decks:
+            m = stages.get((self._deck_name(d), self._carry(d)))
+            if m:
+                d.update({k: m[k] for k in ("early", "middle") if m.get(k)})
+        return decks, meta
+
+    @staticmethod
+    def _carry(d: dict) -> str | None:
+        units = d.get("units") or []
+        return next((u.get("key") for u in units if u.get("isCore")), units[0].get("key") if units else None)
+
+    # ------------------------------------------------------------ comp details (OP.GG) and augment picks (MetaTFT)
+    async def _post_detail(self, action: str, body: str) -> dict | None:
+        import aiohttp
+
+        http = self.gd.http
+        headers = {"Next-Action": action, "Accept": "text/x-component", "Content-Type": "text/plain;charset=UTF-8"}
+        async with http.session.post(COMPS_URL, data=body.encode(), headers=headers, proxy=http.proxy,
+                                     timeout=aiohttp.ClientTimeout(total=20)) as resp:
+            text = await resp.text(errors="ignore") if resp.status == 200 else ""
+        return tft_web.parse_detail(text)
+
+    async def _find_action(self) -> str | None:
+        page = await self.gd._get_text(COMPS_URL)
+        urls = tft_web.script_urls(page)
+        texts = await asyncio.gather(*(self.gd._get_text(u) for u in urls), return_exceptions=True)
+        return tft_web.find_action(page, {u: t for u, t in zip(urls, texts) if isinstance(t, str)})
+
+    async def _detail(self, d: dict, meta: dict) -> dict | None:
+        """Emblems, core components, artifacts and item priority of a comp of the OP.GG comps page; None when the
+        deck came from MCP or OP.GG does not answer."""
+        if meta.get("source") != "web" or not d.get("id"):
+            return None
+
+        async def load() -> dict:
+            body = tft_web.detail_request(d["id"], meta)
+            got = await self._post_detail(TftService.detail_action, body)
+            if got is None:  # the action id changes when OP.GG redeploys: look it up in the page scripts
+                action = await self._find_action()
+                if action and action != TftService.detail_action:
+                    TftService.detail_action = action
+                    got = await self._post_detail(action, body)
+            if got is None:
+                raise ValueError("OP.GG 没有返回阵容详情")
+            return got
+
+        try:
+            return (await self.svc.cache.get_or_load(f"tft:detail2:{d['id']}", self.svc.cfg.ttl_tft, load))[0]
+        except Exception as exc:
+            self.svc.logger.info(f"[lolhelper] OP.GG 云顶阵容详情获取失败：{exc}")
+            return None
+
+    async def _metatft(self, path: str) -> Any:
+        async def load() -> Any:
+            return await self.gd.http.get_json(tft_web.METATFT + path, headers=tft_web.METATFT_HEADERS, retries=1)
+        return (await self.svc.cache.get_or_load(f"tft:metatft:{path}", self.svc.cfg.ttl_tft, load))[0]
+
+    async def _augment_names(self) -> dict[str, dict]:
+        raw, _ = await self.svc._cached("tft:augments", self.svc.cfg.ttl_meta, "tft_list_augments", {"lang": self.svc.cfg.lang})
+        headers = raw.get("headers") or []
+        return {r.get("apiName"): r for r in (dict(zip(headers, x)) for x in raw.get("rows") or []) if r.get("apiName")}
+
+    async def _guide_augments(self, deck: dict) -> list[tuple[str, str]]:
+        season = self.gd.tft.get("set")
+        if not str(season).isdigit():
+            return []
+        url = tft_web.TENCENT_GUIDES.format(season=season)
+        try:
+            async def load() -> list[dict]:
+                data = await self.gd.http.get_json(url, retries=1)
+                return data["lineup_list"]
+
+            guides, _ = await self.svc.cache.get_or_load(f"tft:guides:{season}", self.svc.cfg.ttl_tft, load)
+            return tft_web.guide_augment_picks(deck, guides)
+        except Exception as exc:
+            self.svc.logger.info(f"[lolhelper] 腾讯阵容强化攻略获取失败：{exc}")
+            return []
+
+    async def _tencent_augment_names(self) -> dict:
+        async def load() -> dict:
+            data = await self.gd.http.get_json(tft_web.TENCENT_AUGMENTS, retries=1)
+            if not str(data.get("season", "")).endswith(f".S{self.gd.tft.get('set')}"):
+                return {}
+            return {
+                a["augments"].lower(): {"name": a["name"], "imageUrl": a.get("imgUrl")}
+                for a in data["data"].values() if a.get("augments") and a.get("name")
+            }
+
+        try:
+            return (await self.svc.cache.get_or_load(f"tft:hex:{self.gd.tft.get('set')}", self.svc.cfg.ttl_tft, load))[0]
+        except Exception:
+            return {}
+
+    async def _meta_augment_picks(self, d: dict) -> list[tuple[str, str]]:
+        try:
+            data = await self._metatft("comps_data?queue=1100")
+            clusters = (((data or {}).get("results") or {}).get("data") or {})
+            cluster = tft_web.match_cluster([u["key"] for u in d.get("units") or [] if u.get("key")], clusters.get("cluster_details") or {})
+            if not cluster:
+                return []
+            tiers = await self._metatft(f"comp_augment_tiers?cluster_id={clusters.get('cluster_id')}")
+        except Exception as exc:
+            self.svc.logger.info(f"[lolhelper] MetaTFT 强化符文推荐获取失败：{exc}")
+            return []
+        return [(a["key"], f"{a['tier']} 级") for a in tft_web.augment_picks(cluster, (tiers or {}).get("results") or {})]
+
+    async def _augments(self, d: dict) -> list[dict]:
+        hero = d.get("heroAugment") or {}
+        out = [{"name": hero["name"], "icon": hero.get("icon"), "tier": "英雄强化", "hero": True}] if hero.get("name") else []
+        meta, guide = await asyncio.gather(self._meta_augment_picks(d), self._guide_augments(d))
+        if not meta and not guide:
+            return out
+        names, local = await asyncio.gather(self._augment_names(), self._tencent_augment_names(), return_exceptions=True)
+        catalog = dict(local) if isinstance(local, dict) else {}
+        if isinstance(names, dict):
+            for key, info in names.items():
+                catalog[key.lower()] = {**catalog.get(key.lower(), {}), **{k: v for k, v in info.items() if v}}
+        seen = {(hero.get("key") or "").lower()}
+        for key, label in [*meta, *guide]:
+            key = key.lower()
+            info = catalog.get(key) or {}
+            if key in seen or "heroaugment" in key or not info.get("name"):
+                continue
+            seen.add(key)
+            out.append({"name": info["name"], "icon": info.get("imageUrl"), "tier": label, "rarity": _aug_tier(info)})
+            if len(out) >= 12:
+                break
+        return out
+
+    def _season(self, meta: dict) -> str:
+        """"S19 · 19.1b": the TFT patch of the comps page, else the live patch of the game data."""
+        return f"S{self.gd.tft.get('set', '?')} · {meta.get('patch') or self.gd.tft_patch() or ''}".strip(" ·")
 
     def _deck_name(self, deck: dict) -> str:
         name = deck.get("name")
@@ -95,11 +248,12 @@ class TftService:
     async def meta(self, limit: int = 10) -> View:
         await self._ready()
         decks, created, meta = await self._decks()
-        season = f"S{self.gd.tft.get('set', '?')} · {self.gd.tft.get('version') or ''}".strip(" ·")
+        season = self._season(meta)
         doc = Doc(title="云顶之弈 · 版本强势阵容", subtitle=season, theme="tft", width=820)
         doc.hero = {"layout": "center", "eyebrow": "TEAMFIGHT TACTICS", "title": "版本强势阵容", "range": season}
         if meta.get("gameStatCounts"):
-            doc.badge(f"统计样本 {big(meta['gameStatCounts'])} 局", "acc")
+            sample = f"已分析 {big(meta['gameStatCounts'])} 个阵容" if meta.get("source") == "web" else f"统计样本 {big(meta['gameStatCounts'])} 局"
+            doc.badge(sample, "acc")
         rows = []
         shown = decks[:limit]
         colours = relative_cls([dig(d, "stat.deck.avgPlacement") for d in shown])
@@ -112,7 +266,7 @@ class TftService:
             tier = dig(d, "stat.opTier", "") or ""
             rows.append([
                 Cell(str(i), cls=rank_cls(i)),
-                Cell(self._deck_name(d), sub=names, imgs=self._unit_icons(units[:10]), cls="iconsonly"),
+                Cell(self._deck_name(d), sub=names, imgs=self._unit_icons(units[:10]), cls="iconsonly", tags=deck_tags(d)),
                 Cell(tier or "-", cls=OP_TIER_CLS.get(tier, "")),
                 Cell(num(st.get("avgPlacement")), cls=colours[i - 1]),
                 pct(st.get("top4Rate")),
@@ -134,10 +288,11 @@ class TftService:
 
     async def deck(self, index: int) -> View:
         await self._ready()
-        decks, created, _ = await self._decks()
+        decks, created, meta = await self._decks()
         if not 1 <= index <= len(decks):
             raise UsageError(f"序号需要在 1~{len(decks)} 之间")
         d = decks[index - 1]
+        detail, augments = await asyncio.gather(self._detail(d, meta), self._augments(d))
         st = dig(d, "stat.deck", {}) or {}
         tier = dig(d, "stat.opTier", "") or ""
         doc = Doc(title=self._deck_name(d), subtitle=f"版本阵容第 {index} 名", theme="tft", width=820)
@@ -151,13 +306,17 @@ class TftService:
         doc.badge(f"前四 {pct(st.get('top4Rate'))}", "hx")
         doc.badge(f"登顶 {pct(st.get('winRate'))}", "hx")
         doc.badge(f"出场 {pct(st.get('pickRate'), 2)}", "hx")
+        labels = deck_tags(d)
+        for x in labels:
+            doc.badge(x["text"], "hx")
         traits_on = sorted((t for t in d.get("traits") or [] if t.get("key") and (t.get("style") or 0) > 0),
                            key=lambda t: (-(t.get("style") or 0), -(t.get("numUnits") or 0)))
         doc.hero = {
             "art": await self._art(core["key"]) if core else None, "icon": doc.icon, "name": self._deck_name(d),
             "chips": [{"text": f"版本第 {index} 名", "cls": "acc"}]
+                     + [{"text": x["text"], "cls": x["k"]} for x in labels]
                      + [{"text": f"{self.gd.tft_trait_name(t['key'])} {t.get('numUnits', '')}", "img": self.gd.tft_trait_icon(t["key"])}
-                        for t in traits_on[:3]],
+                        for t in traits_on[:3 - len(labels) // 2]],
             "side": {"small": "评级", "big": tier, "cls": OP_TIER_CLS.get(tier, "").replace("tp ", "")} if tier else None,
             "stats": [{"v": num(st.get("avgPlacement")), "k": "平均名次"}, {"v": pct(st.get("top4Rate")), "k": "前四率"},
                       {"v": pct(st.get("winRate")), "k": "登顶率"}, {"v": pct(st.get("pickRate"), 2), "k": "出场率"}],
@@ -176,6 +335,7 @@ class TftService:
                 for t in traits_on
             ],
         )
+        self._deck_extras(doc, units, detail or {}, augments)
         stages = []
         for key, label in (("early", "前期"), ("middle", "中期")):
             stage = d.get(key) or {}
@@ -202,6 +362,84 @@ class TftService:
             doc.tip(f"/tft 阵容 {index + 1}", "下一个阵容")
         doc.footer = freshness(created)
         return View("tft_deck", d, doc, created)
+
+    def _deck_extras(self, doc: Doc, units: list[dict], detail: dict, augments: list[dict]) -> None:
+        """Positioning, recommended augments, comp kit (emblems, core components, artifacts) and item priority."""
+        board = detail.get("positioning") or {}
+        if board.get("units"):
+            mine = {u.get("key"): u for u in units if u.get("key")}
+            grid = [[None] * board["cols"] for _ in range(board["rows"])]
+            for u in board["units"]:
+                own = mine.get(u["key"]) or {}
+                grid[u["row"]][u["col"]] = {
+                    "icon": self.gd.tft_champion_icon(u["key"]) or u.get("icon"),
+                    "name": self.gd.tft_champion_name(u["key"]) if u["key"] in mine or not u.get("name") else u["name"],
+                    "cls": self._cost_cls(u["key"], "c"), "star": min(int(own.get("tier") or 0), 3),
+                    "items": [x for x in (self.gd.tft_item_icon(i) for i in (own.get("items") or [])[:3]) if x],
+                }
+            labels = ["前排", "第二排", "第三排", "后排"] if board["rows"] == 4 else [f"第 {i + 1} 排" for i in range(board["rows"])]
+            blines = [f"{labels[i]}：" + "、".join(c["name"] for c in row if c) for i, row in enumerate(grid) if any(row)]
+            doc.add_block("推荐站位", "hexboard", {"grid": grid}, blines,
+                          note="上方为前排 · 每个棋子放在它最常出现的格子")
+        if augments:
+            notes = []
+            if any(a.get("hero") for a in augments):
+                notes.append("英雄强化为阵容必需")
+            if any(a["tier"].endswith(" 级") for a in augments):
+                notes.append("评级来自 MetaTFT")
+            if any(a["tier"] in ("首选", "备选") for a in augments):
+                notes.append("首选与备选来自腾讯同类阵容攻略")
+            doc.add_tiles("推荐强化", [
+                Cell(a["name"], img=a.get("icon"), sub=a["tier"],
+                     cls=" ".join(x for x in ("aug", "haug" if a.get("hero") else f"aug-{a.get('rarity') or ''}") if x))
+                for a in augments if a.get("name")
+            ], note=" · ".join(notes))
+
+        def icon_of(u: dict) -> str | None:
+            return self.gd.tft_champion_icon(u.get("key")) or u.get("icon")
+
+        def uname(u: dict) -> str:
+            return self.gd.tft_champion_name(u["key"]) if u.get("key") else (u.get("name") or "?")
+
+        def iname(it: dict) -> str:
+            return self.gd.tft_item_name(it["key"]) if self.gd.tft_item_name(it["key"]) != it["key"] else (it.get("name") or it["key"])
+
+        def vcls(v: str) -> str:
+            return "up" if v.startswith("+") and v.strip("+0.") else "down" if v.startswith("-") and v.strip("-0.") else ""
+
+        def entry(it: dict, radiant: bool = False) -> dict:
+            icon = self.gd.tft_item_icon(it["key"]) or it.get("icon")
+            return {"icon": icon, "name": iname(it), "v": it.get("v") or "", "cls": "rad" if radiant else vcls(it.get("v") or "")}
+
+        emblems = [{"icon": e.get("icon"), "name": iname(e), "v": pct(e["rate"] * 100, 1 if e["rate"] >= 0.1 else 2)}
+                   for e in (detail.get("emblems") or [])[:4]]
+        comps = [{"icon": self.gd.tft_item_icon(c["key"]) or c.get("icon"), "name": iname(c), "v": f"×{c.get('copies') or 1}"}
+                 for c in (detail.get("components") or [])[:6]]
+        artifacts = [{"unit": uname(a["unit"]), "uicon": icon_of(a["unit"]), "cls": self._cost_cls(a["unit"].get("key"), "c"),
+                      "items": [entry(x) for x in a["items"][:4]]} for a in (detail.get("artifacts") or [])[:5]]
+        lines = []
+        if emblems:
+            lines.append("阵容纹章：" + "、".join(f"{e['name']} {e['v']}" for e in emblems))
+        if comps:
+            lines.append("核心基础装备：" + "、".join(f"{c['name']} {c['v']}" for c in comps))
+        for a in artifacts:
+            lines.append(f"阵容神器 · {a['unit']}：" + "、".join(f"{x['name']} {x['v']}".strip() for x in a["items"]))
+        doc.add_block("阵容配置", "tftkit", {"emblems": emblems, "components": comps, "artifacts": artifacts}, lines)
+
+        cols = (("core", "基础"), ("important", "重要"), ("optional", "可选"), ("artifact", "神器"), ("radiant", "光明"))
+        rows, plines = [], []
+        for p in (detail.get("priority") or [])[:10]:
+            u = p.get("unit") or {}
+            cells = [[entry(x, k == "radiant") for x in (p.get(k) or [])[:5 if k == "important" else 4 if k == "artifact" else 3]]
+                     for k, _ in cols]
+            if not any(cells):
+                continue
+            rows.append({"unit": uname(u), "icon": icon_of(u), "cls": self._cost_cls(u.get("key"), "c"),
+                         "priority": str(p.get("priority") or ""), "cols": cells})
+            parts = [f"{label} " + "、".join(f"{x['name']} {x['v']}".strip() for x in c) for (_, label), c in zip(cols, cells) if c]
+            plines.append(f"{uname(u)}（{p.get('priority') or '-'}）" + "｜".join(parts))
+        doc.add_block("装备优先级", "itemprio", {"heads": [label for _, label in cols], "rows": rows}, plines,
+                      note="数值为带上这件装备后平均名次的提升，绿色更好 · 光明一栏为带上光明装备的平均名次")
 
     async def champion(self, query: str) -> View:
         await self._ready()

@@ -16,6 +16,8 @@ def _cell(c: Cell) -> str:
         text = f"**{text}**"
     if c.sub:
         text += f" ({_esc(c.sub)})"
+    if c.tags:
+        text += " " + " ".join(f"`{_esc(t['text'])}`" for t in c.tags)
     return text
 
 
@@ -49,7 +51,8 @@ def render_markdown(doc: Doc, max_rows: int = 10, show_footer: bool = True) -> s
                 out.append(f"_共 {s.total} 条，仅显示前 {len(s.rows)} 条_")
         elif s.kind == "list":
             out.extend(f"- {i}" for i in s.items)
-        elif s.kind in ("cards", "runes", "skills", "iconrows", "versus", "series", "ai", "form", "podium", "boards", "pk", "split"):
+        elif s.kind in ("cards", "runes", "skills", "iconrows", "versus", "series", "ai", "form", "podium", "boards", "pk", "split",
+                        "tftkit", "itemprio", "hexboard"):
             out.extend(f"- {i}" for i in s.items)
         elif s.kind == "team" and s.items:
             out.append(f"**{s.items[0]}**")

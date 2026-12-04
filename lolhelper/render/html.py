@@ -42,6 +42,7 @@ SECTION_EN = {
     "数据概览": "OVERVIEW", "胜场榜": "PODIUM", "分项榜": "LEADERBOARDS", "称号": "TITLES", "本周称号": "TITLES",
     "段位变动（单双排）": "RANK CHANGES", "可竞猜的比赛": "OPEN MATCHES", "猜中的群友": "WINNERS", "每局数据": "GAMES",
     "最终阵容": "FINAL BOARD", "羁绊": "TRAITS", "运营过渡": "GAME PLAN", "最常用三件套": "MOST USED ITEMS",
+    "推荐强化": "AUGMENTS", "阵容配置": "COMP KIT", "装备优先级": "ITEM PRIORITY", "推荐站位": "POSITIONING",
     "登顶率最高的出装": "BEST BUILDS", "携带英雄排行": "TOP CARRIERS", "WeGame 凭证": "WEGAME", "选手数据": "PLAYERS",
     "数据对比": "TEAM STATS", "局势走向": "MOMENTUM", "双方数据": "PLAYERS", "上单": "TOP", "打野": "JUNGLE", "中单": "MID", "下路": "BOTTOM",
     "辅助": "SUPPORT", "赛程": "SCHEDULE", "赛果": "RESULTS", "积分榜": "STANDINGS",

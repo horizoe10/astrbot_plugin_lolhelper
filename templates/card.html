@@ -244,6 +244,15 @@ img { display: block; }
 .tg.mvp { background: linear-gradient(90deg, #ffe08a, #f0a646); color: #2b1d00; }
 .tg.ace { background: linear-gradient(90deg, #c4b5fd, #8b5cf6); color: #fff; }
 .tg.multi { background: rgba(240,96,110,.2); color: var(--loset); }
+/* TFT comp play style (OP.GG): fast level / reroll, difficulty */
+.tg.lv, .cp.lv { background: rgba(82,213,243,.13); color: #6fdcf6; box-shadow: inset 0 0 0 1px rgba(82,213,243,.4); }
+.tg.rr, .cp.rr { background: rgba(45,212,170,.13); color: #45dcb4; box-shadow: inset 0 0 0 1px rgba(45,212,170,.4); }
+.tg.easy, .cp.easy { background: rgba(161,217,113,.13); color: #a9de7c; box-shadow: inset 0 0 0 1px rgba(161,217,113,.4); }
+.tg.mid, .cp.mid { background: rgba(246,216,106,.12); color: #f6d86a; box-shadow: inset 0 0 0 1px rgba(246,216,106,.38); }
+.tg.hard, .cp.hard { background: rgba(255,107,129,.13); color: #ff8798; box-shadow: inset 0 0 0 1px rgba(255,107,129,.4); }
+.tg.hero, .cp.hero { background: rgba(196,181,253,.14); color: #cdbcff; box-shadow: inset 0 0 0 1px rgba(167,139,250,.48); }
+.ctags { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: 2px; }
+.tc-tags { display: flex; justify-content: center; gap: 4px; margin: -2px 0 8px; }
 .it { display: flex; gap: 2px; align-items: center; }
 .it img, .it i { width: 24px; height: 24px; border-radius: 4px; background: var(--slot); display: block; }
 .it > :nth-child(7) { border-radius: 50%; margin-left: 4px; }
@@ -348,7 +357,7 @@ td.c4 .cl > img { box-shadow: 0 0 0 2px #c44ff0; } td.c5 .cl > img { box-shadow:
 .tile.core > span { color: var(--goldt); font-weight: 800; }
 .tile .core { display: inline-block; margin-top: 3px; padding: 0 6px; border-radius: 3px; font-size: 10.5px; font-weight: 800; line-height: 16px; background: linear-gradient(90deg, #ffe08a, #f0a646); color: #2b1d00; }
 .tile.trait { width: 76px; }
-.tile.trait > img { width: 44px; height: 44px; padding: 7px; border-radius: 0; background: #4a5568;
+.tile.trait > img { width: 40px; height: 46px; padding: 9px 7px; border-radius: 0; background: #4a5568; object-fit: contain;
   clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
 .tile.trait.s1 > img { background: linear-gradient(135deg, #b9774a, #6e4022); }
 .tile.trait.s2 > img { background: linear-gradient(135deg, #c9d3de, #6d7b89); }
@@ -360,6 +369,8 @@ td.c4 .cl > img { box-shadow: 0 0 0 2px #c44ff0; } td.c5 .cl > img { box-shadow:
 .tile.aug-silver > img { box-shadow: 0 0 0 2px #b7c4d1; }
 .tile.aug-gold > img { box-shadow: 0 0 0 2px #e0b252, 0 0 10px rgba(224,178,82,.35); }
 .tile.aug-prismatic > img { box-shadow: 0 0 0 2px #c4b5fd, 0 0 12px rgba(139,92,246,.55); }
+.tile.aug.haug > img { box-shadow: 0 0 0 2px #a78bfa, 0 0 14px rgba(167,139,250,.6); }
+.tile.aug.haug small { color: #cdbcff; font-weight: 700; }
 .tile.aug span { font-weight: 700; color: var(--text); }
 .tile.rank { width: auto; min-width: 230px; display: flex; align-items: center; gap: 12px; text-align: left; background: var(--panel); padding: 8px 16px 8px 8px; }
 .tile.rank > img { width: 60px; height: 60px; margin: 0; border-radius: 0; object-fit: contain; }
@@ -429,6 +440,53 @@ td.c4 .cl > img { box-shadow: 0 0 0 2px #c44ff0; } td.c5 .cl > img { box-shadow:
 .ir-i img { width: 34px; height: 34px; border-radius: 6px; }
 .ir-i b { display: block; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ir-i small { display: block; color: var(--muted); font-size: 11.5px; }
+/* TFT comp kit: emblems, core components, artifacts; item priority table */
+/* TFT positioning board: pointy hexes, odd rows shifted half a hex */
+.hbx { width: fit-content; margin: 4px auto 2px; }
+.hr { display: flex; gap: 6px; }
+.hr + .hr { margin-top: -10px; }
+.hr.odd { margin-left: 35px; }
+.hx { position: relative; width: 64px; height: 74px; flex: none; }
+.hx > .hxo { width: 100%; height: 100%; padding: 3px; background: rgba(255,255,255,.07);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.hx > .hxo img { display: block; width: 100%; height: 100%; object-fit: cover; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.hx.c1 > .hxo { background: #8f979f; } .hx.c2 > .hxo { background: #1fb35f; } .hx.c3 > .hxo { background: #2f8ff0; }
+.hx.c4 > .hxo { background: #c44ff0; } .hx.c5 > .hxo { background: #f2b53a; }
+.hx > i { position: absolute; top: 2px; left: 0; right: 0; text-align: center; font-style: normal; font-size: 12px; line-height: 1; letter-spacing: -1px; color: #ffd666; text-shadow: 0 0 2px #000, 0 0 3px #000; }
+.hx > .hxi { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); display: flex; gap: 1px; }
+.hx > .hxi img { width: 16px; height: 16px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.7); }
+.kit .pn h3 { font-size: 14px; margin-bottom: 10px; }
+.kit .pn h3 ~ h3 { margin-top: 16px; }
+.kem { display: flex; flex-wrap: wrap; gap: 10px 18px; }
+.kem > div { display: flex; align-items: center; gap: 8px; }
+.kem img { width: 30px; height: 30px; padding: 4px; border-radius: 6px; background: #3b4250; }
+.kem b { display: block; font-size: 13px; }
+.kem small { display: block; color: var(--goldt); font-size: 12px; font-weight: 700; }
+.kco { display: flex; flex-wrap: wrap; gap: 8px; }
+.kco span { position: relative; display: flex; }
+.kco img { width: 38px; height: 38px; border-radius: 6px; }
+.kco i { position: absolute; right: -3px; bottom: -3px; padding: 0 4px; border-radius: 4px; background: rgba(0,0,0,.8); font-style: normal; font-size: 11.5px; font-weight: 800; line-height: 16px; color: #fff; }
+.kar { display: flex; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+.kar:first-of-type { border-top: none; padding-top: 0; }
+.kar > img { width: 36px; height: 36px; border-radius: 6px; flex: none; }
+.ivs { display: flex; flex-wrap: wrap; gap: 6px 3px; }
+.iv { display: flex; flex-direction: column; align-items: center; width: 27px; }
+.iv img { width: 26px; height: 26px; border-radius: 5px; }
+.iv small { margin-top: 2px; font-size: 10.5px; line-height: 1.1; color: var(--muted); font-family: var(--num, inherit); white-space: nowrap; }
+.iv small.up { color: var(--wint); } .iv small.down { color: var(--loset); } .iv small.rad { color: #b9e86a; font-weight: 700; }
+img.c1 { box-shadow: 0 0 0 2px #8f979f; } img.c2 { box-shadow: 0 0 0 2px #1fb35f; } img.c3 { box-shadow: 0 0 0 2px #2f8ff0; }
+img.c4 { box-shadow: 0 0 0 2px #c44ff0; } img.c5 { box-shadow: 0 0 0 2px #f2b53a; }
+.ipt { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.ipt th { padding: 0 6px 8px; color: var(--muted); font-size: 12px; font-weight: 600; text-align: left; }
+.ipt th { padding: 0 3px 8px; }
+.ipt td { padding: 8px 3px; border-top: 1px solid var(--line); vertical-align: middle; }
+.ipt th:nth-child(1) { width: 112px; } .ipt th:nth-child(2) { width: 50px; text-align: center; white-space: nowrap; } .ipt th:nth-child(3), .ipt th:nth-child(5) { width: 96px; }
+.ipt th:nth-child(4) { width: 156px; } .ipt th:nth-child(6) { width: 126px; }
+.ipt td.ipn { text-align: center; font-size: 15px; font-weight: 800; color: var(--soft); }
+.ipu { display: flex; align-items: center; gap: 8px; }
+.ipu img { width: 32px; height: 32px; border-radius: 6px; flex: none; }
+.ipu b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ipt .dash { color: var(--dim); }
 
 /* ---------- match rows ---------- */
 .mr { position: relative; display: grid; grid-template-columns: 66px 56px 46px 1fr 196px; gap: 12px; align-items: center;
@@ -871,7 +929,7 @@ kbd { font-family: inherit; font-size: 14px; font-weight: 800; color: var(--text
 {% elif s.kind == 'table' %}
   {% if s.tops %}<div class="wrap tops {{ s.style|e }}">{% for t in s.tops %}<div class="tc{{ ' g1' if t.rank.text == '1' else '' }}">
     <div class="tc-rk"><b class="n {{ t.rank.cls|e }}">{{ t.rank.text|e }}</b>{% if t.rank.sub %}<small class="{{ t.rank.sub_cls|e }}">{{ t.rank.sub|e }}</small>{% endif %}</div>
-    {% if t.ent.img %}<img src="{{ t.ent.img|e }}">{% elif t.ent.imgs %}{{ strip(t.ent.imgs) }}{% endif %}<b class="tc-n">{{ t.ent.text|e }}</b>
+    {% if t.ent.img %}<img src="{{ t.ent.img|e }}">{% elif t.ent.imgs %}{{ strip(t.ent.imgs) }}{% endif %}<b class="tc-n">{{ t.ent.text|e }}</b>{% if t.ent.tags %}<div class="tc-tags">{{ tags(t.ent.tags) }}</div>{% endif %}
     {% if t.pill %}<span class="pill {{ t.pill.cls|e }}">{{ t.pill.text|e }}</span>{% endif %}
     <div class="tc-s">{% for x in t.stats %}<div><b class="n {{ x.cls|e }}">{{ x.v|e }}</b><small>{{ x.k|e }}</small></div>{% endfor %}</div>
   </div>{% endfor %}</div>{% endif %}
@@ -880,7 +938,7 @@ kbd { font-family: inherit; font-size: 14px; font-weight: 800; color: var(--text
     {% if s.headers and s.headers|select|list %}<tr>{% for h in s.headers %}<th>{{ h|e }}</th>{% endfor %}</tr>{% endif %}
     {% for row in s.rows %}{% set first = row[0].cls.split() if row else [] %}
     <tr class="{% if 'me' in first %}rme{% elif 'win' in first or 'rowwin' in first %}rwin{% elif 'lose' in first or 'rowlose' in first %}rlose{% endif %}">{% for cell in row %}{% set classes = cell.cls.split() %}{% set pill = 'op' in classes or 'tp' in classes %}{% set big = 'bigstrip' in classes %}{% set iconsonly = 'iconsonly' in classes and cell.imgs %}
-      <td class="{% if not pill %}{{ cell.cls|e }}{% endif %}{{ ' n' if cell.n else '' }}">{% if cell.img %}<div class="cl"><img src="{{ cell.img|e }}"><div>{% endif %}{% if not big %}{% if pill %}<span class="pill {{ cell.cls|e }}">{{ cell.text|e }}</span>{% else %}{{ cell.text|e }}{% endif %}{% if cell.sub and not iconsonly %}<small class="{{ cell.sub_cls|e }}">{{ cell.sub|e }}</small>{% endif %}{% endif %}{% if cell.imgs %}{{ strip(cell.imgs) }}{% endif %}{% if cell.img %}</div></div>{% endif %}</td>{% endfor %}
+      <td class="{% if not pill %}{{ cell.cls|e }}{% endif %}{{ ' n' if cell.n else '' }}">{% if cell.img %}<div class="cl"><img src="{{ cell.img|e }}"><div>{% endif %}{% if not big %}{% if pill %}<span class="pill {{ cell.cls|e }}">{{ cell.text|e }}</span>{% else %}{{ cell.text|e }}{% if cell.tags %}<span class="ctags">{{ tags(cell.tags) }}</span>{% endif %}{% endif %}{% if cell.sub and not iconsonly %}<small class="{{ cell.sub_cls|e }}">{{ cell.sub|e }}</small>{% endif %}{% endif %}{% if cell.imgs %}{{ strip(cell.imgs) }}{% endif %}{% if cell.img %}</div></div>{% endif %}</td>{% endfor %}
     </tr>{% endfor %}
   </table></div>{% endif %}
   {% if s.total > s.rows|length %}<div class="note">共 {{ s.total }} 条，仅显示前 {{ s.rows|length }} 条</div>{% endif %}
@@ -959,6 +1017,20 @@ kbd { font-family: inherit; font-size: 14px; font-weight: 800; color: var(--text
     </div>
     {% if b.length %}<div class="skg" style="grid-template-columns: 44px repeat({{ b.length }}, 1fr);">{% for row in b.grid %}<div class="sl">{% if row.icon %}<img src="{{ row.icon|e }}">{% endif %}<b class="n">{{ row.key|e }}</b></div>{% for lv in row.levels %}<div class="sc2 n{% if lv %} k-{{ row.key|e }}{% endif %}">{% if lv %}{{ lv }}{% endif %}</div>{% endfor %}{% endfor %}</div>{% endif %}
   </div>
+{% elif s.kind == 'hexboard' %}
+  <div class="wrap pn"><div class="hbx">{% for row in s.block.grid %}<div class="hr{{ ' odd' if loop.index0 % 2 else '' }}">{% for c in row %}{% if c %}<div class="hx {{ c.cls|e }}"><div class="hxo">{% if c.icon %}<img src="{{ c.icon|e }}">{% endif %}</div>{% if c.star >= 2 %}<i>{{ '★' * c.star }}</i>{% endif %}{% if c['items'] %}<div class="hxi">{% for u in c['items'] %}<img src="{{ u|e }}">{% endfor %}</div>{% endif %}</div>{% else %}<div class="hx"><div class="hxo"></div></div>{% endif %}{% endfor %}</div>{% endfor %}</div></div>
+{% elif s.kind == 'tftkit' %}{% set b = s.block %}{% set left = b.emblems or b.components %}
+  <div class="wrap kit{{ ' g2' if left and b.artifacts else '' }}">
+    {% if left %}<div class="pn">
+      {% if b.emblems %}<h3>阵容纹章</h3><div class="kem">{% for e in b.emblems %}<div>{% if e.icon %}<img src="{{ e.icon|e }}">{% endif %}<div><b>{{ e.name|e }}</b><small class="n">{{ e.v|e }}</small></div></div>{% endfor %}</div>{% endif %}
+      {% if b.components %}<h3>核心基础装备</h3><div class="kco">{% for c in b.components %}<span>{% if c.icon %}<img src="{{ c.icon|e }}">{% endif %}<i class="n">{{ c.v|e }}</i></span>{% endfor %}</div>{% endif %}
+    </div>{% endif %}
+    {% if b.artifacts %}<div class="pn"><h3>阵容神器</h3>{% for a in b.artifacts %}<div class="kar">{% if a.uicon %}<img src="{{ a.uicon|e }}" class="{{ a.cls|e }}">{% endif %}<div class="ivs">{% for x in a['items'] %}<span class="iv">{% if x.icon %}<img src="{{ x.icon|e }}">{% endif %}<small class="n {{ x.cls|e }}">{{ x.v|e }}</small></span>{% endfor %}</div></div>{% endfor %}</div>{% endif %}
+  </div>
+{% elif s.kind == 'itemprio' %}{% set b = s.block %}
+  <div class="wrap pn"><table class="ipt"><thead><tr><th>英雄</th><th>优先级</th>{% for h in b.heads %}<th>{{ h|e }}</th>{% endfor %}</tr></thead><tbody>
+    {% for r in b.rows %}<tr><td><div class="ipu">{% if r.icon %}<img src="{{ r.icon|e }}" class="{{ r.cls|e }}">{% endif %}<b>{{ r.unit|e }}</b></div></td><td class="ipn n">{{ r.priority|e }}</td>{% for c in r.cols %}<td>{% if c %}<div class="ivs">{% for x in c %}<span class="iv">{% if x.icon %}<img src="{{ x.icon|e }}">{% endif %}<small class="n {{ x.cls|e }}">{{ x.v|e }}</small></span>{% endfor %}</div>{% else %}<span class="dash">—</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}
+  </tbody></table></div>
 {% elif s.kind == 'iconrows' %}
   {% if s.style == 'matchup' %}
   <div class="wrap g2">{% for grp in s.block.rows %}{% set bad = grp['items'] and grp['items'][0].cls == 'lose' %}<div class="pn"><h3><i class="dot" style="background: var(--{{ 'lose' if bad else 'win' }})"></i>{{ grp.label|e }}<small>对位胜率</small></h3>

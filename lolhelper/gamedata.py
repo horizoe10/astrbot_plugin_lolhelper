@@ -5,6 +5,7 @@ Sources (all cached on disk and refreshed periodically):
 - CommunityDragon (TFT champion and trait names and set splashes for the current set)
 - OP.GG MCP tft_list_item_combinations (TFT item names, OP.GG item keys)
 - Tencent TFT site (season banner and Chinese season logo, store art of units without a set splash)
+- OP.GG TFT comps page (set art of units CommunityDragon has not caught up with yet)
 """
 
 from __future__ import annotations
@@ -23,14 +24,19 @@ from .net import HttpClient
 from .nicknames import NICKNAMES
 
 _NORM_RE = re.compile(r"[\s'’·.\-_]+")
-SCHEMA = 6  # bump when the cached game data layout changes
+SCHEMA = 10  # bump when the cached game data layout changes
 
 RARITY = {"kSilver": "silver", "kGold": "gold", "kPrismatic": "prismatic"}
 
 TFT_SITE = "https://lol.qq.com/tft/"
 TFT_THEME = "https://game.gtimg.cn/images/lol/tft/themewebsite/"  # bg-top-s18.png, logo-tft-s18.png
-TFT_CHESS = "https://game.gtimg.cn/images/lol/act/img/tft/js/chess.js"  # Tencent unit list: apiName -> store id
+TFT_JS = "https://game.gtimg.cn/images/lol/act/img/tft/js/{}.js"  # Tencent TFT data: chess, race / job (traits), equip
+TFT_CHESS = TFT_JS.format("chess")
+TFT_CHAMP_ICON = "https://game.gtimg.cn/images/lol/act/img/tft/champions/{}"
 TFT_STORE = "https://game.gtimg.cn/images/lol/tftstore/s{set}/624x318/{id}.png"
+OPGG_TFT_ART = "https://c-tft-api.op.gg/img/set/{set}/tft-champion/{slug}.webp"
+OPGG_TFT_COMPS = "https://op.gg/zh-cn/tft/meta-trends/comps"  # embeds every unit's set art (splashImageUrl)
+_OPGG_ART_RE = re.compile(r'"key":"([^"]+)","name":"[^"]*","imageUrl":"[^"]*","splashImageUrl":"(https://[^"]+)"')
 
 
 def norm(s: str) -> str:
@@ -221,7 +227,11 @@ class GameData:
                     if t.get("icon"):
                         trait_icons[t["apiName"]] = self._cdragon_asset(t["icon"])
         except Exception as exc:
-            self.logger.warning(f"[lolhelper] CommunityDragon 云顶数据获取失败，将用英文 ID 显示：{exc}")
+            self.logger.warning(f"[lolhelper] CommunityDragon 云顶数据获取失败：{exc}")
+        # CommunityDragon lags a few days behind a new set; the Tencent TFT site fills in the units and traits it lacks
+        patch = await self._tft_tencent(champions, traits, trait_icons, items)
+        for api, url in (await self._tft_opgg_art(set_no, champions)).items():
+            champions[api]["splash"] = url
         banner, store = await asyncio.gather(
             self._tft_banner(set_no), self._tft_store_art(set_no, [a for a, c in champions.items() if not c.get("splash")]))
         for api, url in store.items():
@@ -230,6 +240,7 @@ class GameData:
             "fetched_at": time.time(),
             "set": set_no,
             "version": items_raw.get("version"),
+            "patch": patch,
             "items": items,
             "champions": champions,
             "traits": traits,
@@ -283,6 +294,66 @@ class GameData:
         logo, n_logo = newest("logo-tft")
         if bg:
             out = {"bg": bg, **({"logo": logo} if logo and n_logo == n else {})}
+        return out
+
+    async def _tft_tencent(self, champions: dict, traits: dict, trait_icons: dict, items: dict) -> str | None:
+        """Add the units and traits missing from CommunityDragon and the item icons OP.GG no longer sends, with the
+        Chinese names and icons of the Tencent TFT site, which uses the same IDs as OP.GG (DA_Neeko19, DA_KDA19).
+        Returns the live patch of that data (e.g. "16.23")."""
+        try:
+            chess, race, job, equip = await asyncio.gather(*(self.http.get_json(TFT_JS.format(n), retries=1)
+                                                             for n in ("chess", "race", "job", "equip")))
+        except Exception as exc:
+            self.logger.warning(f"[lolhelper] 腾讯云顶数据获取失败，缺少的棋子、羁绊和装备图标将无法显示：{exc}")
+            return None
+        for x in (equip or {}).get("data") or []:
+            it = items.get(str(x.get("englishName") or "")) if isinstance(x, dict) else None
+            if it is not None and not it.get("icon") and x.get("imagePath"):
+                it["icon"] = x["imagePath"]
+        trait_rows = [x for x in ((race or {}).get("data") or []) + ((job or {}).get("data") or []) if isinstance(x, dict)]
+        for x in trait_rows:
+            api = str(x.get("characterid") or "")
+            if api and api not in traits:
+                traits[api] = x.get("name") or api
+                if x.get("imagePath"):
+                    trait_icons[api] = x["imagePath"]
+        for x in (chess or {}).get("data") or []:
+            api = str(x.get("hero_EN_name") or "") if isinstance(x, dict) else ""
+            if not api or api in champions:
+                continue
+            price = str(x.get("price") or "")
+            trait_ids = [i for i in f"{x.get('raceIds') or ''},{x.get('jobIds') or ''}".split(",") if i]
+            champions[api] = {
+                "name": x.get("displayName") or api,
+                "cost": int(price) if price.isdigit() and int(price) > 0 else None,
+                "traits": [traits.get(i, i) for i in trait_ids],
+                "icon": TFT_CHAMP_ICON.format(x["name"]) if x.get("name") else None,
+                "splash": None,
+            }
+        ver = str((chess or {}).get("version") or "")
+        return ver if re.fullmatch(r"\d+\.\d+", ver) else None
+
+    async def _tft_opgg_art(self, set_no: int, champions: dict) -> dict[str, str]:
+        """OP.GG set art ({apiName: url}) of the units without a set splash: the URLs embedded in its comps page,
+        and for units missing there (not played in any listed comp) the same file name pattern, e.g.
+        DA_Rakan19 -> .../set/19/tft-champion/rakan.webp, kept only when the image exists."""
+        missing = [a for a, c in champions.items() if not c.get("splash")]
+        if not missing:
+            return {}
+        try:
+            page = await self._get_text(OPGG_TFT_COMPS)
+        except Exception as exc:
+            self.logger.info(f"[lolhelper] OP.GG 云顶棋子原画获取失败：{exc}")
+            page = ""
+        known = dict(_OPGG_ART_RE.findall(page.replace('\\"', '"')))
+        out = {a: known[a] for a in missing if a in known}
+        guess = {}
+        for a in missing:
+            m = re.fullmatch(r"[A-Za-z]+_([A-Za-z]+)%d" % set_no, a) if set_no else None
+            if a not in out and m:
+                guess[a] = OPGG_TFT_ART.format(set=set_no, slug=m.group(1).lower())
+        ok = await asyncio.gather(*(self._image_ok(u) for u in guess.values()))
+        out.update({a: u for (a, u), good in zip(guess.items(), ok) if good})
         return out
 
     async def _tft_store_art(self, set_no: int, apis: list[str]) -> dict[str, str]:
@@ -476,17 +547,16 @@ class GameData:
         c = (self.tft.get("champions") or {}).get(api)
         return c.get("cost") if c else None
 
-    def tft_splash(self, api: str | None) -> str | None:
-        """Splash art of the League champion behind a TFT unit (banner background); None for set-only units."""
-        if not api:
-            return None
-        c = self.champion_by_name(_strip_tft_prefix(api)) or self.champion_by_name(self.tft_champion_name(api))
-        return self.splash(c)
-
     def tft_art(self, api: str | None) -> str | None:
         """Current-set art of a TFT unit: the set splash, else the Tencent store art; None when neither exists."""
         c = (self.tft.get("champions") or {}).get(api or "") or {}
         return c.get("splash") or c.get("store_art")
+
+    def tft_patch(self) -> str | None:
+        """Live patch shown on cards, e.g. "16.23". OP.GG reports "pbe" as the version of its item data even when
+        the stats are from the live servers, so that label is only used when it looks like a patch number."""
+        ver = str(self.tft.get("version") or "")
+        return self.tft.get("patch") or (ver if re.fullmatch(r"\d+\.\d+", ver) else None)
 
     def tft_banner(self) -> tuple[str | None, str | None]:
         """(season banner, Chinese season logo) of the current set, from the Tencent TFT site."""

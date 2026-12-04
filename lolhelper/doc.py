@@ -20,6 +20,8 @@ class Cell:
     sub_cls: str = ""  # colour of the second line: up / down / kda3-5 / muted
     # small icon strip (e.g. items); entries are URLs or {"src": url, "cls": "core"}
     imgs: list = field(default_factory=list)
+    # small labels next to the text, e.g. TFT comp play style: [{"text": "快速升级 8", "k": "lv"}]
+    tags: list = field(default_factory=list)
 
     @classmethod
     def of(cls, value: Any) -> "Cell":

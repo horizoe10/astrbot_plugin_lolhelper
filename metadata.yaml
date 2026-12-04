@@ -7,7 +7,7 @@ desc: |
   AI 点评（单局、近期诊断、比赛单局与整场）和群玩法（日榜周榜、群友播报、PK、赛事竞猜、猜英雄、内战分队）。
   支持纯文本、Markdown、图片整合三种推送方式，账号绑定与新对局、赛事推送，
   内置国服客户端连接（参考 League Akari 的 LCU + SGP 方案）查询国服战绩，也支持远程代理和 WeGame 扫码登录。
-version: "2.1.0"
+version: "2.2.0"
 author: horizoe10
 repo: https://github.com/horizoe10/astrbot_plugin_lolhelper
 astrbot_version: ">=4.10.0"
